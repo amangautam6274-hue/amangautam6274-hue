@@ -1,7 +1,8 @@
 """Builds dark_mode.svg and light_mode.svg for the GitHub profile README.
 
-Edit INFO below to change the text. Put a photo named photo.jpg or photo.png
-next to this file to replace the rocket with ASCII art of your picture.
+Edit INFO below to change the text. The portrait comes from art_dark.txt and
+art_light.txt. Without them, photo.jpg or photo.png is converted instead, and
+without a photo the rocket is drawn.
 """
 import json
 import os
@@ -35,8 +36,8 @@ INFO = [
     "GitHub Stats",
 ]
 
-# Shown until the GitHub Action fetches live numbers.
-STATS = {"Repos": "--", "Stars": "--", "Followers": "1", "Contributions": "75"}
+# Used only when there is no GITHUB_TOKEN, such as on your own computer.
+STATS = {"Repos": "10", "Stars": "7", "Followers": "1", "Contributions": "83"}
 
 ROCKET = r"""
         .                    *
@@ -74,6 +75,9 @@ THEMES = {
 
 
 def art_lines(theme):
+    saved = Path(f"art_{theme}.txt")
+    if saved.exists():
+        return saved.read_text(encoding="utf-8").rstrip("\n").split("\n")
     photo = next((p for p in map(Path, ("photo.jpg", "photo.png")) if p.exists()), None)
     if photo is None:
         return ROCKET.strip("\n").split("\n")
@@ -124,10 +128,11 @@ def pair(label, value, width):
     return [("key", label), ("text", ":"), ("dim", " " + "." * dots + " "), ("val", value)]
 
 
-def text(x, y, spans):
-    n = sum(len(s) for _, s in spans)
+def text(x, y, spans, scale=1.0):
+    n = sum(len(s) for _, s in spans) * scale
     body = "".join(f'<tspan class="{c}">{escape(s)}</tspan>' for c, s in spans)
-    return f'<text x="{x}" y="{y}" textLength="{n * CW:.1f}" xml:space="preserve">{body}</text>'
+    size = "" if scale == 1 else f' style="font-size:{FONT * scale:g}px;font-weight:bold"'
+    return f'<text x="{x}" y="{y:g}"{size} textLength="{n * CW:.1f}" xml:space="preserve">{body}</text>'
 
 
 def build(theme, stats):
@@ -145,7 +150,8 @@ def build(theme, stats):
         rows.append(pair(*a, half) + [("dim", " | ")] + pair(*b, WIDTH - 3 - half))
 
     art = art_lines(theme)
-    n = max(len(rows), len(art))
+    scale = min(1.0, ROWS / len(art))  # finer art is drawn smaller to fill the same panel
+    n = max(len(rows), ROWS)
     h, right = n * LH + 40, 24 + COLS * CW + 28
     w = round(right + WIDTH * CW + 24)
     out = [
@@ -154,9 +160,11 @@ def build(theme, stats):
         + "".join(f".{k}{{fill:{c[k]}}}" for k in ("text", "key", "val", "dim")) + "</style>",
         f'<rect width="{w}" height="{h}" rx="12" fill="{c["bg"]}"/>',
     ]
-    for lines, x in (([[("text", a)] if a.strip() else None for a in art], 24), (rows, round(right, 1))):
-        top = 34 + (n - len(lines)) * LH // 2
-        out += [text(x, top + i * LH, s) for i, s in enumerate(lines) if s]
+    panels = (([[("text", a)] if a.strip() else None for a in art], 24, scale), (rows, round(right, 1), 1.0))
+    for lines, x, k in panels:
+        step = LH * k
+        top = 20 + (n * LH - len(lines) * step) / 2 + 14 * k
+        out += [text(x, top + i * step, s, k) for i, s in enumerate(lines) if s]
     Path(f"{theme}_mode.svg").write_text("\n".join(out + ["</svg>\n"]), encoding="utf-8")
 
 
